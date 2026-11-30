@@ -13,6 +13,37 @@ The general command pattern is:
 docker compose exec laravel.test php artisan COMMAND OPTIONS
 ```
 
+## Detailed progress output
+
+The import and enrichment commands are intentionally chatty when run from
+Artisan. They report the provider records being processed as well as the
+final counters, so you can see what is entering the catalogue and whether it
+was imported, updated, skipped, matched, or left unmatched.
+
+Spotify output includes playlist, album, and track names, provider IDs, album
+types, release dates, track counts, and snapshot IDs where available. Last.fm
+output includes each scrobble's artist, album, track, and listening time, plus
+the artist tags requested after the scrobbles are processed. MusicBrainz output
+includes matched IDs, country, location, aliases, artist relationships, and
+release-group classifications.
+
+This output is available for these commands:
+
+```text
+spotify:import-albums
+spotify:import-liked-tracks
+spotify:import-playlists
+lastfm:import
+albums:enrich-spotify
+artists:import-musicbrainz
+artists:enrich-musicbrainz
+genres:import-musicbrainz
+```
+
+The output is diagnostic only. It does not change the import scope, source
+priority, retry behaviour, or Spotify rate-limit protection. Queue workers do
+not require a terminal and continue to run without console output.
+
 ## Check status before doing work
 
 Always check recent runs first:
@@ -26,7 +57,7 @@ This shows Last.fm, Spotify library, Spotify playlist, Spotify album enrichment,
 If a command appears stuck, inspect stale runs without changing anything:
 
 ```bash
-docker compose exec laravel.test php artisan imports:clear-stale --dry-run
+docker compose exec laravel.test php artisan imports:status --limit=5
 ```
 
 To mark runs older than one hour as failed and make them recoverable:
@@ -115,6 +146,35 @@ docker compose exec laravel.test php artisan albums:enrich-spotify \
 
 Use `--artist-id` for a focused check. Use `--after-id` only when deliberately starting a new run from a known album ID; use `--resume` for normal continuation.
 
+### Target one imported Spotify playlist
+
+Use the Spotify playlist ID to restrict candidate selection to albums that
+appear in one imported playlist. The filter is persisted on the enrichment run,
+so it remains in effect when the run is resumed:
+
+```bash
+docker compose exec laravel.test php artisan albums:enrich-spotify \
+  --playlist-id=56ZKm9XAKl8ztCXCyWqtVS \
+  --dry-run \
+  --limit=10
+```
+
+The dry run lists eligible albums without contacting Spotify or creating a
+persistent run. Dry runs can also run while another enrichment is active.
+
+After reviewing the list, remove `--dry-run` to process the batch:
+
+```bash
+docker compose exec laravel.test php artisan albums:enrich-spotify \
+  --playlist-id=56ZKm9XAKl8ztCXCyWqtVS \
+  --limit=10 \
+  --pause-every=3 \
+  --pause=10
+```
+
+The playlist must already be imported locally. An unknown playlist ID fails
+before any Spotify request is made.
+
 ## MusicBrainz artist enrichment
 
 MusicBrainz enriches existing artists with identity, country, location, and related metadata. It does not need to expand the entire MusicBrainz discography for routine enrichment.
@@ -149,9 +209,9 @@ Import a bounded date range:
 
 ```bash
 docker compose exec laravel.test php artisan lastfm:import \
-  --from=2024-01-01 \
-  --to=2024-12-31 \
-  --limit=100
+  --from=2026-01-01 \
+  --to=2026-12-31 \
+  --limit=1000
 ```
 
 For the complete known history, use the earliest scrobble date rather than an arbitrary short window:
